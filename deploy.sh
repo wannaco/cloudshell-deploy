@@ -168,10 +168,16 @@ would cost about US\$7-8 a month on top of its address."
   confirm "Create it anyway?" || exit 0
 fi
 
-# ── 4. Budget alert ───────────────────────────────────────────────────────
+# ── 4. Compute Engine, region, admin, address ────────────────────────────
+say "Turning on Compute Engine (can take a minute)…"
+gcloud services enable compute.googleapis.com "${G[@]}"
+
+# ── 5. Budget alert ───────────────────────────────────────────────────────
+# Done after Compute Engine: a brand-new project can refuse this call for a
+# minute or two while Google applies the owner's permissions.
 BUDGET_NAME="$NAME server ($PROJECT)"
-if gcloud services enable billingbudgets.googleapis.com "${G[@]}" >/dev/null 2>&1 &&
-   gcloud billing budgets list --billing-account="$BA" --billing-project="$PROJECT" \
+gcloud services enable billingbudgets.googleapis.com "${G[@]}" >/dev/null 2>&1 || true
+if gcloud billing budgets list --billing-account="$BA" --billing-project="$PROJECT" \
      --format='value(displayName)' 2>/dev/null | grep -qxF "$BUDGET_NAME"; then
   echo "Budget alert already set: $BUDGET_NAME"
 else
@@ -182,23 +188,33 @@ else
   if confirm "Create a budget alert?"; then
     AMT="$(ask "Monthly amount in ${CURRENCY:-your billing currency} [5]: " 5)"
     [[ "$AMT" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "Not a number: $AMT"
-    if gcloud billing budgets create --billing-account="$BA" --billing-project="$PROJECT" \
-         --display-name="$BUDGET_NAME" --budget-amount="${AMT}${CURRENCY}" \
-         --filter-projects="projects/$PROJECT" \
-         --threshold-rule=percent=0.5 --threshold-rule=percent=1.0 >/dev/null 2>/tmp/tc-budget-err; then
+    bok=""
+    for try in 1 2 3 4 5 6 7 8; do
+      if gcloud billing budgets create --billing-account="$BA" --billing-project="$PROJECT" \
+           --display-name="$BUDGET_NAME" --budget-amount="${AMT}${CURRENCY}" \
+           --filter-projects="projects/$PROJECT" \
+           --threshold-rule=percent=0.5 --threshold-rule=percent=1.0 >/dev/null 2>/tmp/tc-budget-err; then
+        bok=1; break
+      fi
+      # Only wait out the new-project delay; any other error won't fix itself.
+      grep -qE 'USER_PROJECT_DENIED|SERVICE_DISABLED|has not been used in project' /tmp/tc-budget-err || break
+      [ "$try" -eq 1 ] && printf 'Waiting for Google to finish setting up the new project'
+      printf '.'; sleep 20
+    done
+    echo
+    if [ -n "$bok" ]; then
       say "Budget alert set at $AMT ${CURRENCY}."
     else
-      warn "Couldn't create the budget alert:"; cat /tmp/tc-budget-err >&2
-      warn "Set one by hand: https://console.cloud.google.com/billing/$BA/budgets"
+      BERR="$(grep -m1 '^ERROR' /tmp/tc-budget-err || tail -n1 /tmp/tc-budget-err || true)"
+      warn "Couldn't create the budget alert: ${BERR:0:200}"
+      warn "Creating budgets needs the Billing Account Administrator or Billing Account
+Costs Manager role on this billing account. Nothing else is affected; the setup
+carries on. Set one by hand later: https://console.cloud.google.com/billing/$BA/budgets"
     fi
   fi
 fi
 
-# ── 5. Compute Engine, region, admin, address ────────────────────────────
-say "Turning on Compute Engine (can take a minute)…"
-gcloud services enable compute.googleapis.com "${G[@]}"
-
-ZONE="$(gcloud compute instances list "${G[@]}" --filter="name=$VM" --format='value(zone.basename())' 2>/dev/null | head -n1)"
+ZONE="$( (gcloud compute instances list "${G[@]}" --filter="name=$VM" --format='value(zone.basename())' 2>/dev/null || true) | head -n1)"
 if [ -n "$ZONE" ]; then
   say "Server $VM already exists in $ZONE: reusing it."
 else
