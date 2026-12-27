@@ -245,7 +245,8 @@ fi
 if ! gcloud compute firewall-rules describe "$TAG" "${G[@]}" >/dev/null 2>&1; then
   say "Opening ports 80 and 443 for the server…"
   gcloud compute firewall-rules create "$TAG" --network=default \
-    --allow=tcp:80,tcp:443 --target-tags="$TAG" --source-ranges=0.0.0.0/0 "${G[@]}"
+    --allow=tcp:80,tcp:443 --target-tags="$TAG" --source-ranges=0.0.0.0/0 "${G[@]}" \
+    --format=none --verbosity=error
 fi
 
 STARTUP="$(mktemp)"
@@ -349,7 +350,8 @@ else
     --tags="$TAG" \
     --labels="thinkcloud-app=$APP" \
     --metadata="tc-app=${APP},tc-ref=${APP_REF},tc-admin-email=${EMAIL},tc-admin-password=${PASS}" \
-    --metadata-from-file=startup-script="$STARTUP"
+    --metadata-from-file=startup-script="$STARTUP" \
+    --format=none --verbosity=error
 fi
 
 IP="$(gcloud compute instances describe "$VM" --zone "$ZONE" "${G[@]}" \
