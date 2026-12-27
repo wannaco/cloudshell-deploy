@@ -106,5 +106,5 @@ built from each app's public repo.
 
 ## Rather not do this yourself?
 
-We run it with you on a call, in your account and your name:
+We set it up with you, in your account and your name, for a fixed price. The first conversation is free:
 [thinkcloud.dev](https://thinkcloud.dev/).
